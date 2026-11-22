@@ -5,11 +5,10 @@
 // plaintext to a channel where the user believes encryption is on would be the worst bug.
 import { notify } from "./notify.ts";
 import { RN } from "./rt.ts";
-import { MAX_PLAINTEXT_LEN, encryptBytes, encryptText, looksEncrypted } from "./crypto/wire.ts";
 import { MAX_FILE_BYTES, encryptedFileName, extOf, imageMimeFor, makeSizeTag } from "./crypto/files.ts";
 import { storage } from "@vendetta/plugin";
-import { encryptFile, encryptMessage, maxPlaintextBytes, utf8Length } from "./crypto/v2.ts";
-import { getSendFormat, getSendKey, getSendKeyV2, getSendPreset, isEncryptionOn } from "./state.ts";
+import { encryptFile, encryptMessage, looksEncrypted, maxPlaintextBytes, utf8Length } from "./crypto/v2.ts";
+import { getSendKeyV2, getSendPreset, isEncryptionOn } from "./state.ts";
 import { getSelfId } from "./self.ts";
 import { readUri, readUriBase64, tempName, writeCacheFile, writeCacheFileBase64 } from "./native.ts";
 import { base64Encode } from "./crypto/base64.ts";
@@ -28,36 +27,24 @@ export function prepare(channelId: string, content: unknown, force = false): str
   if (!force && !isEncryptionOn(channelId)) return null;
 
   try {
-    if (getSendFormat(channelId) === "v2") {
-      const key = getSendKeyV2(channelId);
-      if (!key) {
-        notify("E2EE is on for this chat but no v2 key is set (set the password again in the plugin settings) - message not sent");
-        return BLOCK;
-      }
-      const self = getSelfId();
-      if (!self) {
-        notify("Your Discord user id is not known yet, so the message cannot be encrypted - not sent. Try again in a moment.");
-        return BLOCK;
-      }
-      const preset = getSendPreset(channelId);
-      const max = maxPlaintextBytes(preset);
-      const len = utf8Length(content);
-      if (len > max) {
-        notify(`Too long to encrypt with ${preset.label} (${len}/${max} bytes) - message not sent`);
-        return BLOCK;
-      }
-      return encryptMessage(content, key, preset, channelId, self, { padme: storage.padme !== false });
-    }
-    const key = getSendKey(channelId);
+    const key = getSendKeyV2(channelId);
     if (!key) {
-      notify("E2EE is on for this chat but no key is set - message not sent");
+      notify("E2EE is on for this chat but no key is set (set the password in the plugin settings) - message not sent");
       return BLOCK;
     }
-    if (content.length > MAX_PLAINTEXT_LEN) {
-      notify(`Too long to encrypt (${content.length}/${MAX_PLAINTEXT_LEN}) - message not sent`);
+    const self = getSelfId();
+    if (!self) {
+      notify("Your Discord user id is not known yet, so the message cannot be encrypted - not sent. Try again in a moment.");
       return BLOCK;
     }
-    return encryptText(content, key);
+    const preset = getSendPreset(channelId);
+    const max = maxPlaintextBytes(preset);
+    const len = utf8Length(content);
+    if (len > max) {
+      notify(`Too long to encrypt with ${preset.label} (${len}/${max} bytes) - message not sent`);
+      return BLOCK;
+    }
+    return encryptMessage(content, key, preset, channelId, self, { padme: storage.padme !== false });
   } catch (e) {
     notify("Encryption failed - message not sent");
     console.log("[aegires-e2ee] encrypt error", e);
@@ -161,25 +148,15 @@ export function encryptAttachments(channelId: string, files: any[]): Promise<boo
  * false (the caller must then NOT send).
  */
 export async function encryptOutgoing(channelId: string, uploads: any[], captions: any[]): Promise<boolean> {
-  let seal: Seal;
-  if (getSendFormat(channelId) === "v2") {
-    // v2 file format: per-file HKDF key bound to (channel, sender), 64 KiB authenticated chunks.
-    const key = getSendKeyV2(channelId);
-    const self = getSelfId();
-    if (!key || !self) {
-      notify(key ? "Your Discord user id is not known yet - upload cancelled. Try again in a moment." : "E2EE is on for this chat but no v2 key is set - upload cancelled");
-      return false;
-    }
-    const preset = getSendPreset(channelId);
-    seal = { local: (b) => encryptFile(b, key, preset, channelId, self), engine: { fmt: "v2", key: base64Encode(key), preset: preset.index, ch: channelId, sender: self } };
-  } else {
-    const key = getSendKey(channelId);
-    if (!key) {
-      notify("E2EE is on for this chat but no key is set - upload cancelled");
-      return false;
-    }
-    seal = { local: (b) => encryptBytes(b, key), engine: { fmt: "v1", key: base64Encode(key) } };
+  // v2 file format: per-file HKDF key bound to (channel, sender), 64 KiB authenticated chunks.
+  const key = getSendKeyV2(channelId);
+  const self = getSelfId();
+  if (!key || !self) {
+    notify(key ? "Your Discord user id is not known yet - upload cancelled. Try again in a moment." : "E2EE is on for this chat but no key is set - upload cancelled");
+    return false;
   }
+  const preset = getSendPreset(channelId);
+  const seal: Seal = { local: (b) => encryptFile(b, key, preset, channelId, self), engine: { key: base64Encode(key), preset: preset.index, ch: channelId, sender: self } };
   try {
     let tag = "";
     for (const u of uploads) {

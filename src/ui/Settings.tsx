@@ -130,7 +130,7 @@ function SettingsInner() {
       <EngineHost />
       <Card
         title={"Global key " + (hasGlobalKey() ? "(set)" : "(not set)")}
-        hint="Used in every chat that has no channel key. Everyone in the chat must type the SAME password (at least 8 characters), and Aegires users must use the same one in the app. The password is not saved - only the keys derived from it (v1 and v2). Deriving the v2 key (Argon2id, 64 MiB) can take a while on a phone."
+        hint="Used in every chat that has no channel key. Everyone in the chat must type the SAME password (at least 8 characters), and Aegires users must use the same one in the app. The password is not saved - only the key derived from it. Deriving it (Argon2id, 64 MiB) can take a while on a phone."
       >
         <Field value={pw} onChange={setPw} placeholder="Shared password" secret />
         <Button
@@ -148,17 +148,16 @@ function SettingsInner() {
       </Card>
 
       <Card
-        title={"Format: " + (storage.format === "v1" ? "v1 (legacy)" : "v2, " + getPreset().label)}
-        hint="v2 is the current Aegires format: Argon2id keys, a fresh key per message and per file bound to the chat and the sender. Old v1 messages are always still decrypted. Use v1 only to talk to old Aegires versions."
+        title={"Format: v2, " + getPreset().label}
+        hint="Aegires v2: Argon2id keys, a fresh key per message and per file bound to the chat and the sender. Messages and files in the old v1 format are no longer read or sent."
       >
         {PRESETS.map((p: any) => (
           <Button
             key={p.index}
-            label={(storage.format !== "v1" && getPreset().index === p.index ? "\u2714 " : "") + "v2 " + p.label + "  (max " + maxPlaintextBytes(p) + " bytes)"}
-            onPress={() => { storage.format = "v2"; setPreset(p.index); refresh(); }}
+            label={(getPreset().index === p.index ? "\u2714 " : "") + "v2 " + p.label + "  (max " + maxPlaintextBytes(p) + " bytes)"}
+            onPress={() => { setPreset(p.index); refresh(); }}
           />
         ))}
-        <Button label={(storage.format === "v1" ? "\u2714 " : "") + "v1 legacy (AES-256-GCM, PBKDF2)"} onPress={() => { storage.format = "v1"; refresh(); }} />
         <ToggleRow label="Hide message length better (Padmé padding, up to ~12% longer; every v2 client can read it)" value={storage.padme !== false} onChange={(v) => { storage.padme = v; refresh(); }} />
       </Card>
 
@@ -204,7 +203,7 @@ function SettingsInner() {
       <Card title="Diagnostics" hint="What the hooks are doing right now. Press Refresh after sending / receiving a message.">
         <Button label="Refresh" onPress={() => refresh()} />
         <Text selectable style={{ color: C.text, marginTop: 8, fontFamily: "monospace", fontSize: 12 }}>
-          {"global key: " + (hasGlobalKey() ? "set" : "NOT SET") + "\nformat: " + (storage.format === "v1" ? "v1" : "v2 " + getPreset().label) + "\nown user id: " + (getSelfId() ? "known" : "NOT FOUND YET") + "\n" + diagLines().join("\n")}
+          {"global key: " + (hasGlobalKey() ? "set" : "NOT SET") + "\nformat: v2 " + getPreset().label + "\nown user id: " + (getSelfId() ? "known" : "NOT FOUND YET") + "\n" + diagLines().join("\n")}
         </Text>
       </Card>
 

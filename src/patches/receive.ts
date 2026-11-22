@@ -9,10 +9,9 @@
 // Nothing is written back to Discord: the server only ever sees ciphertext.
 import { before, findFlux, noteFound, selectedChannelId } from "../patch.ts";
 import { storage } from "@vendetta/plugin";
-import { decryptText, looksEncrypted } from "../crypto/wire.ts";
 import { splitSizeTag } from "../crypto/files.ts";
-import { decryptMessage as decryptV2, messagePreset } from "../crypto/v2.ts";
-import { LOCK, getReceiveKeys, getReceiveKeysV2, isEncryptionOn } from "../state.ts";
+import { decryptMessage as decryptV2, looksEncrypted, messagePreset } from "../crypto/v2.ts";
+import { LOCK, getReceiveKeysV2, isEncryptionOn } from "../state.ts";
 import { noteSelfId } from "../self.ts";
 import { notify } from "../notify.ts";
 import { retryUploadPatch, uploadHooked } from "./upload.ts";
@@ -46,26 +45,22 @@ function authorOf(m: any): string | undefined {
   return id ? String(id) : m.id ? authorById.get(String(m.id)) : undefined;
 }
 
-type Outcome = { plain: string } | "nokey" | "noauthor" | "wrong";
+type Outcome = { plain: string } | "nokey" | "noauthor" | "wrong" | "legacy";
 
-/** Tries v2 (when the header says so and the author is known), then v1. */
+/**
+ * Opens a v2 message with the keys of this channel. Anything else that starts with the § marker
+ * (an old v1 message) is skipped at once: v1 is not supported any more.
+ */
 function tryDecrypt(content: string, channelId: string | undefined, authorId: string | undefined): Outcome {
-  const v2keys = getReceiveKeysV2(channelId);
-  const v1keys = getReceiveKeys(channelId);
-  if (!v2keys.length && !v1keys.length) return "nokey";
-  const isV2 = !!messagePreset(content);
-  if (isV2 && channelId && authorId) {
-    for (const key of v2keys) {
-      const plain = decryptV2(content, key, channelId, authorId);
-      if (plain !== null) return { plain };
-    }
-  }
-  // A v1 ciphertext starts with a random IV, so it can look like a v2 header by chance.
-  for (const key of v1keys) {
-    const plain = decryptText(content, key);
+  const keys = getReceiveKeysV2(channelId);
+  if (!keys.length) return "nokey";
+  if (!messagePreset(content)) return "legacy";
+  if (!channelId || !authorId) return "noauthor";
+  for (const key of keys) {
+    const plain = decryptV2(content, key, channelId, authorId);
     if (plain !== null) return { plain };
   }
-  return isV2 && v2keys.length && (!channelId || !authorId) ? "noauthor" : "wrong";
+  return "wrong";
 }
 
 function decryptMessage(m: any, fallbackChannelId?: string): void {
@@ -89,6 +84,8 @@ function decryptMessage(m: any, fallbackChannelId?: string): void {
       diag.noKey++;
     } else if (r === "noauthor") {
       diag.noAuthor++;
+    } else if (r === "legacy") {
+      diag.legacy++;
     } else {
       diag.wrongKey++;
     }

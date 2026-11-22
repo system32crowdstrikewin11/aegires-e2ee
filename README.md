@@ -13,7 +13,7 @@ This plugin leverages the client-side encryption feature of [Aegires](https://gi
 ## Features
 
 - **Text message encryption and decryption** with a shared password
-- **Aegires v2 format**: Argon2id password keys, a fresh HKDF key per message and per file bound to the chat and the sender, AES-128 / 192 / 256-GCM presets. Old v1 messages are still decrypted, and v1 can still be chosen for sending
+- **Aegires v2 format**: Argon2id password keys, a fresh HKDF key per message and per file bound to the chat and the sender, AES-128 / 192 / 256-GCM presets. The old v1 format (PBKDF2-SHA1, AES-256-GCM) is no longer read or sent
 - **Padmé length padding** for v2 messages, so ciphertext length says much less about the text length (still readable by every v2 client)
 - **Global key** used in every chat that has no key of its own
 - **Per-chat keys**: set a separate password for a specific channel, by channel ID
@@ -50,6 +50,8 @@ This plugin leverages the client-side encryption feature of [Aegires](https://gi
 
 Everyone in a conversation must use the **same password**. Messages cannot be decrypted without it.
 
+Everyone also needs a client that speaks the **v2** format. Messages and files made by old, v1-only clients can no longer be read; they stay as the `§...` text.
+
 ## Installation
 
 1. Open Kettu and go to its plugin manager.
@@ -57,7 +59,7 @@ Everyone in a conversation must use the **same password**. Messages cannot be de
 3. Paste this URL, including the trailing slash:
 
    ```
-   https://jimvulkan.github.io/aegires-e2ee/
+   https://system32crowdstrikewin11.github.io/aegires-e2ee/
    ```
 
 4. Enable **Aegires E2EE**.
@@ -79,6 +81,7 @@ If something isn't working, press **Refresh** in the Diagnostics section after s
 - Attachment support is new and has only been tested against a mock Discord. If uploads are cancelled or images do not show, turn on debug logging and include the Diagnostics output in an issue.
 - Decrypted attachments are cached as plain files in Discord's cache folder until the plugin is unloaded.
 - Attachments larger than 10 MB are not encrypted (the upload is cancelled).
+- Updating from a version that still had v1: old v1 messages and files are no longer readable. Your keys keep working, because the v2 key was always stored too. If you only ever had a v1 key, type the password again.
 
 Please open an issue if you find something else. Turn on debug logging and include the Diagnostics output if you can.
 
@@ -91,7 +94,7 @@ Please open an issue if you find something else. Turn on debug logging and inclu
 Requires Node.js and npm.
 
 ```sh
-git clone https://github.com/JimVulkan/aegires-e2ee.git
+git clone https://github.com/system32crowdstrikewin11/aegires-e2ee.git
 cd aegires-e2ee
 npm install
 npm run build

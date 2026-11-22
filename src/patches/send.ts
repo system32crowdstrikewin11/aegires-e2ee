@@ -9,7 +9,7 @@ import { findFns, instead, noteFound } from "../patch.ts";
 import { notify } from "../notify.ts";
 import { storage } from "@vendetta/plugin";
 import { diag } from "../diag.ts";
-import { LOCK, getSendKey, isEncryptionOn } from "../state.ts";
+import { LOCK, getSendKeyV2, isEncryptionOn } from "../state.ts";
 import { BLOCK, encryptOutgoing, prepare } from "../outgoing.ts";
 import { wasEncrypted } from "./receive.ts";
 
@@ -45,7 +45,7 @@ export function installSendPatch(): () => void {
         return encryptOutgoing(channelId, files, [message]).then((ok) => (ok ? orig(...args) : undefined));
       }
       const out = prepare(channelId, message.content);
-      diag.lastSend = `on=${isEncryptionOn(channelId)} key=${!!getSendKey(channelId)} -> ${out === BLOCK ? "BLOCKED" : out === null ? "sent unchanged" : "encrypted"}`;
+      diag.lastSend = `on=${isEncryptionOn(channelId)} key=${!!getSendKeyV2(channelId)} -> ${out === BLOCK ? "BLOCKED" : out === null ? "sent unchanged" : "encrypted"}`;
       if (storage.debug) console.log("[aegires-e2ee] sendMessage", channelId, diag.lastSend, options ? Object.keys(options) : "");
       if (out === BLOCK) return Promise.resolve();
       if (out !== null) message.content = out;

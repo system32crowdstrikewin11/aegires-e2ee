@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { argon2id as nobleArgon } from "@noble/hashes/argon2";
 import * as v2 from "../src/crypto/v2.ts";
-import { decryptBytes, encryptBytes } from "../src/crypto/wire.ts";
 import { base64Decode, base64Encode } from "../src/crypto/base64.ts";
 
 const posted = [];
@@ -31,32 +30,34 @@ console.log("  ok  WebAssembly Argon2id matches @noble/hashes");
 const master = new Uint8Array(32).map((_, i) => i * 3 + 1);
 const big = new Uint8Array(200000).map((_, i) => (i * 13) & 255);
 for (const p of v2.PRESETS) {
-  const r = await E.handle({ op: "sealFile", fmt: "v2", data: base64Encode(big), key: base64Encode(master), preset: p.index, ch: "11", sender: "22" });
+  const r = await E.handle({ op: "sealFile", data: base64Encode(big), key: base64Encode(master), preset: p.index, ch: "11", sender: "22" });
   const file = base64Decode(r.data);
   assert.equal(r.size, file.length);
   assert.deepEqual(v2.decryptFile(file, master, "11", "22"), big, "JS decrypts engine file " + p.label);
   const js = v2.encryptFile(big, master, p, "11", "22");
-  const o = await E.handle({ op: "openFile", data: base64Encode(js), v2: [base64Encode(new Uint8Array(32)), base64Encode(master)], v1: [], ch: "11", author: "22", kind: "" });
+  const o = await E.handle({ op: "openFile", data: base64Encode(js), v2: [base64Encode(new Uint8Array(32)), base64Encode(master)], ch: "11", author: "22", kind: "" });
   assert.deepEqual(base64Decode(o.data), big, "engine decrypts JS file " + p.label);
-  assert.equal(await E.handle({ op: "openFile", data: base64Encode(js), v2: [base64Encode(master)], v1: [], ch: "11", author: "23" }), null, "wrong author rejected");
+  assert.equal(await E.handle({ op: "openFile", data: base64Encode(js), v2: [base64Encode(master)], ch: "11", author: "23" }), null, "wrong author rejected");
   js[js.length - 1] ^= 1;
-  assert.equal(await E.handle({ op: "openFile", data: base64Encode(js), v2: [base64Encode(master)], v1: [], ch: "11", author: "22" }), null, "tamper rejected");
+  assert.equal(await E.handle({ op: "openFile", data: base64Encode(js), v2: [base64Encode(master)], ch: "11", author: "22" }), null, "tamper rejected");
 }
 console.log("  ok  v2 files (AES-128/192/256, multi-chunk) interchangeable with the JS code; wrong author / tamper -> null");
 
-const k1 = new Uint8Array(32).fill(9);
-const r1 = await E.handle({ op: "sealFile", fmt: "v1", data: base64Encode(big), key: base64Encode(k1) });
-assert.deepEqual(decryptBytes(base64Decode(r1.data), k1), big);
 const png = new Uint8Array(64);
 png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 32, 0, 0, 1, 144]);
-const v1file = encryptBytes(png, k1);
-globalThis.fetch = async (url) => (url === "https://cdn/x" ? { ok: true, arrayBuffer: async () => v1file.slice().buffer } : { ok: false, status: 404 });
-const o1 = await E.handle({ op: "openFile", url: "https://cdn/x", v2: [], v1: [base64Encode(k1)], ch: "1", author: "2", kind: "image" });
+const v2png = v2.encryptFile(png, master, v2.PRESETS[2], "1", "2");
+globalThis.fetch = async (url) => (url === "https://cdn/x" ? { ok: true, arrayBuffer: async () => v2png.slice().buffer } : { ok: false, status: 404 });
+const o1 = await E.handle({ op: "openFile", url: "https://cdn/x", v2: [base64Encode(master)], ch: "1", author: "2", kind: "image" });
 assert.deepEqual(base64Decode(o1.data), png);
 assert.deepEqual([o1.w, o1.h], [800, 400]);
-await assert.rejects(E.handle({ op: "openFile", url: "https://cdn/missing", v2: [], v1: [base64Encode(k1)] }), /^Error: fetch/);
-await assert.rejects(E.handle({ op: "openFile", url: "https://cdn/x", v2: [], v1: [base64Encode(k1)], max: 10 }), /too large/);
-console.log("  ok  v1 files both ways; engine fetches the CDN URL itself, reports fetch failures and size limit; image size");
+await assert.rejects(E.handle({ op: "openFile", url: "https://cdn/missing", v2: [base64Encode(master)] }), /^Error: fetch/);
+await assert.rejects(E.handle({ op: "openFile", url: "https://cdn/x", v2: [base64Encode(master)], max: 10 }), /too large/);
+console.log("  ok  engine fetches the CDN URL itself, reports fetch failures and the size limit; image size");
+
+// An old v1 file (iv || AES-GCM || tag, no v2 header) is not readable any more.
+const v1file = new Uint8Array(200).fill(7);
+assert.equal(await E.handle({ op: "openFile", data: base64Encode(v1file), v2: [base64Encode(master)], ch: "1", author: "2" }), null);
+console.log("  ok  an old v1 file does not open");
 
 posted.length = 0;
 listeners[0]({ data: JSON.stringify({ id: 7, op: "ping" }) });

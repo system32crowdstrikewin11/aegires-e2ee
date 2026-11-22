@@ -8,11 +8,10 @@
 //      MESSAGE_UPDATE so the message store picks up the rewritten attachment (the same kind
 //      of partial update the gateway sends when an embed unfurls).
 import { storage } from "@vendetta/plugin";
-import { decryptBytes } from "../crypto/wire.ts";
 import { MAX_FILE_BYTES, extOf, imageDims, imageMimeFor, videoDims, isEncryptedFileName, mimeFor, originalFileName, rawCdnUrl } from "../crypto/files.ts";
 import { base64Encode } from "../crypto/base64.ts";
 import { decryptFile } from "../crypto/v2.ts";
-import { getReceiveKeys, getReceiveKeysV2 } from "../state.ts";
+import { getReceiveKeysV2 } from "../state.ts";
 import { readUri, removeCacheFiles, writeCacheFile, writeCacheFileBase64 } from "../native.ts";
 import { call, engineReady } from "../engine/engine.tsx";
 import { diag } from "../diag.ts";
@@ -99,18 +98,13 @@ function isEncAttachment(a: any): boolean {
   return !!a && typeof a === "object" && isEncryptedFileName(a.filename) && typeof (a.url ?? a.proxy_url) === "string" && !String(a.url).startsWith("file:") && !String(a.url).startsWith("data:");
 }
 
-interface Keys { v1: Uint8Array[]; v2: Uint8Array[]; channelId?: string; authorId?: string }
+interface Keys { v2: Uint8Array[]; channelId?: string; authorId?: string }
 
-/** v2 file (header 0x3N, bound to channel + author) first, then v1 (iv || gcm). */
+/** A v2 file: header 0x3N, bound to channel + author. Anything else (an old v1 file) does not open. */
 function openFile(blob: Uint8Array, k: Keys): Uint8Array | null {
-  if (blob.length && blob[0] >> 4 === 3 && k.channelId && k.authorId) {
-    for (const key of k.v2) {
-      const plain = decryptFile(blob, key, k.channelId, k.authorId);
-      if (plain) return plain;
-    }
-  }
-  for (const key of k.v1) {
-    const plain = decryptBytes(blob, key);
+  if (!blob.length || blob[0] >> 4 !== 3 || !k.channelId || !k.authorId) return null;
+  for (const key of k.v2) {
+    const plain = decryptFile(blob, key, k.channelId, k.authorId);
     if (plain) return plain;
   }
   return null;
@@ -127,7 +121,6 @@ async function decryptInEngine(a: any, keys: Keys, url: string, name: string, mi
   const max = MAX_FILE_BYTES + 64 * 1024;
   const args = {
     v2: keys.v2.map((k) => base64Encode(k)),
-    v1: keys.v1.map((k) => base64Encode(k)),
     ch: keys.channelId,
     author: keys.authorId,
     kind: imageMimeFor(name) ? "image" : mime.startsWith("video/") ? "video" : "",
@@ -149,7 +142,7 @@ async function decryptInEngine(a: any, keys: Keys, url: string, name: string, mi
     return undefined;
   }
   diag.engineJobs++;
-  if (!r) throw new Error("wrong key or corrupted file");
+  if (!r) throw new Error("wrong key, corrupted file or old v1 file");
   let uri: string;
   try {
     const file = `${a.id}.${extOf(name) || "bin"}`;
@@ -168,7 +161,7 @@ async function decryptOne(a: any, keys: Keys, size: { w: number; h: number } | n
   if (fast) return { ...fast, w: fast.w ?? size?.w, h: fast.h ?? size?.h };
   const blob = await readUri(url, MAX_FILE_BYTES + 64 * 1024);
   const plain = openFile(blob, keys);
-  if (!plain) throw new Error("wrong key or corrupted file");
+  if (!plain) throw new Error("wrong key, corrupted file or old v1 file");
   const name = originalFileName(String(a.filename));
   const mime = mimeFor(name);
   let uri: string;
@@ -197,8 +190,8 @@ export function handleAttachments(m: any, channelId: string | undefined, size: {
     if (hit) { apply(a, hit, size); continue; }
     diag.attSeen++;
     if (failed.has(id) || queued.has(id)) continue;
-    const keys: Keys = { v1: getReceiveKeys(channelId), v2: getReceiveKeysV2(channelId), channelId, authorId };
-    if (!keys.v1.length && !keys.v2.length) continue;
+    const keys: Keys = { v2: getReceiveKeysV2(channelId), channelId, authorId };
+    if (!keys.v2.length) continue;
     queued.add(id);
     const snapshot = { ...a };
     pending.push(enqueue(async () => {

@@ -11,7 +11,8 @@ export const diag = {
   noKey: 0,
   wrongKey: 0,
   noAuthor: 0, // v2 message but its author id was unknown (the author is part of the key)
-  lastKdfMs: 0, // how long the last key derivation (PBKDF2 + Argon2id) took
+  legacy: 0, // starts with the § marker but is not v2 (an old v1 message): not readable any more
+  lastKdfMs: 0, // how long the last key derivation (Argon2id) took
   sendCalls: 0,
   lastSend: "(no send seen yet)",
   attSeen: 0, // encrypted attachments seen
@@ -38,6 +39,7 @@ export function diagLines(): string[] {
     `no key for channel: ${diag.noKey}`,
     `wrong key: ${diag.wrongKey}`,
     `no author id (v2): ${diag.noAuthor}`,
+    `old v1 messages (not readable): ${diag.legacy}`,
     `last key derivation: ${diag.lastKdfMs ? (diag.lastKdfMs / 1000).toFixed(1) + " s" : "never run"}`,
     `sendMessage calls: ${diag.sendCalls}`,
     `last send: ${diag.lastSend}`,

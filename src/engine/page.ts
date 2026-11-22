@@ -17,7 +17,6 @@ import { gcmOpen, gcmSeal } from "../crypto/aead.ts";
 import { base64Decode, base64Encode } from "../crypto/base64.ts";
 import { decryptFileWith, encryptFileWith, presetFromIndex, type GcmBatch, type GcmJob } from "../crypto/v2.ts";
 import { imageDims, videoDims } from "../crypto/files.ts";
-import { randomBytes } from "../crypto/random.ts";
 
 // The native side may add window.ReactNativeWebView after this script starts: queue until it exists.
 const outbox: string[] = [];
@@ -76,9 +75,6 @@ function webCryptoBatch(): GcmBatch {
   };
 }
 
-/** v1 attachment: iv[12] || AES-256-GCM || tag[16], no AAD. */
-const V1_IV = 12, V1_TAG = 16;
-
 async function argon2(m: any): Promise<string> {
   const password = b(m.p), salt = b(m.s);
   if (typeof WebAssembly === "object") {
@@ -91,18 +87,9 @@ async function argon2(m: any): Promise<string> {
 
 async function sealFile(m: any): Promise<{ data: string; size: number }> {
   const plain = b(m.data), key = b(m.key);
-  let out: Uint8Array;
-  if (m.fmt === "v2") {
-    const preset = presetFromIndex(m.preset);
-    if (!preset) throw new Error("bad preset");
-    out = await encryptFileWith(webCryptoBatch(), plain, key, preset, m.ch, m.sender);
-  } else {
-    const iv = randomBytes(V1_IV);
-    const [ct] = await webCryptoBatch().seal([{ key, nonce: iv, aad: new Uint8Array(0), data: plain, tagLen: V1_TAG }]);
-    out = new Uint8Array(V1_IV + ct.length);
-    out.set(iv);
-    out.set(ct, V1_IV);
-  }
+  const preset = presetFromIndex(m.preset);
+  if (!preset) throw new Error("bad preset");
+  const out = await encryptFileWith(webCryptoBatch(), plain, key, preset, m.ch, m.sender);
   return { data: base64Encode(out), size: out.length };
 }
 
@@ -123,12 +110,6 @@ async function openFile(m: any): Promise<{ data: string; size: number; w?: numbe
   let plain: Uint8Array | null = null;
   if (blob.length && blob[0] >> 4 === 3 && m.ch && m.author) {
     for (const k of m.v2 ?? []) if ((plain = await decryptFileWith(batch, blob, b(k), m.ch, m.author))) break;
-  }
-  if (!plain && blob.length >= V1_IV + V1_TAG) {
-    for (const k of m.v1 ?? []) {
-      const [p] = await batch.open([{ key: b(k), nonce: blob.subarray(0, V1_IV), aad: new Uint8Array(0), data: blob.subarray(V1_IV), tagLen: V1_TAG }]);
-      if ((plain = p)) break;
-    }
   }
   if (!plain) return null;
   const dims = m.kind === "image" ? imageDims(plain) : m.kind === "video" ? videoDims(plain) : null;

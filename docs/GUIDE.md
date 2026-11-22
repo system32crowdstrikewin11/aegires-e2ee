@@ -56,7 +56,7 @@ Improvements over upstream `experimental-v2`, all still readable by any v2 decod
   the tag directly (GHASH over AAD and ciphertext, xor E(K, J0)) and only then CTR-decrypting.
   Upstream decrypted first and then re-ran a full GCM encryption to recompute the tag.
 - **File decryption without per-chunk copies**: chunks are written into one preallocated buffer.
-- **Media**: attachments are encrypted/decrypted in the v2 file format; v1 files still open.
+- **Media**: attachments are encrypted/decrypted in the v2 file format. The old v1 format is gone: it is no longer read or sent, so no message or file is ever tried twice.
 
 ## Fast crypto engine (WebView)
 
@@ -75,27 +75,14 @@ the Diagnostics card (`fast engine (WebView)`, `engine jobs / JS fallbacks`). Th
 itself tuned for an interpreter: allocation-free Argon2id (`argon2.ts`, ~2x @noble/hashes) and
 flat T-table AES-CTR (`aesfast.ts`).
 
-## Wire format (Aegires v1, legacy)
-
-```
-key   = PBKDF2-HMAC-SHA1(password UTF-8, salt "pwc", 15000 iterations, 32 bytes)
-text  = "§" + base64( iv[12] + AES-256-GCM( flag[1] + data ) + tag[16] )
-          flag 0 = raw UTF-8   flag 1 = raw DEFLATE   (only used when >= 100 bytes and smaller)
-file  = iv[12] + AES-256-GCM(file bytes) + tag[16]      (name becomes x.enc.ext)
-image caption: "[sz:W,H]" + text, before encryption
-max plaintext: 1300 characters
-```
-
 ## File map
 
 | File | What it does |
 |---|---|
 | `src/index.tsx` | Entry point. `onLoad` installs each patch in its own try/catch; `onUnload` removes them all |
-| `src/crypto/wire.ts` | v1 `encryptText` / `decryptText` / `encryptBytes` / `decryptBytes` |
 | `src/crypto/v2.ts`, `kdf2.ts`, `aead.ts` | v2 messages/files, Argon2id master key, short-tag AES-GCM |
 | `src/self.ts`, `src/forced.ts` | Own user id (v2 binds to it); Aegires built-in channel keys |
-| `src/crypto/keys.ts` | Password to key (PBKDF2), hex helpers |
-| `src/crypto/utf8.ts`, `base64.ts`, `random.ts` | Own UTF-8 and base64 codecs (Discord's runtime may lack `TextEncoder`/`atob`); secure random that **throws** rather than falling back to `Math.random` |
+| `src/crypto/utf8.ts`, `base64.ts`, `hex.ts`, `random.ts` | Own UTF-8 and base64 codecs (Discord's runtime may lack `TextEncoder`/`atob`); secure random that **throws** rather than falling back to `Math.random` |
 | `src/crypto/files.ts` | Attachment naming, `[sz:W,H]`, CDN URL and MIME helpers |
 | `src/state.ts` | Settings storage. Stores the *derived key*, never the password. Global key plus optional per-chat key and on/off |
 | `src/patches/send.ts` | Wraps `sendMessage` / `editMessage`; encrypts or blocks (fail closed) |
@@ -107,13 +94,13 @@ max plaintext: 1300 characters
 | `src/ui/Settings.tsx` | Settings screen from plain React Native primitives |
 | `src/selftest*.ts` | On-device check using real Aegires-made vectors |
 | `build.mjs` | esbuild bundle, maps `@vendetta/*` imports to the `vendetta` global, writes `dist/` |
-| `test/` | `interop.mjs` (crypto vs Java vectors), `e2e-mock.mjs` (built plugin vs mock Discord), `reference.mjs` (independent Node implementation), `attachments.mjs` (attachment tests) |
+| `test/` | `helpers.mjs` (codecs, naming helpers), `v2.mjs` (crypto vs the independent Node implementation in `reference2.mjs`), `engine.mjs` (WebView engine page), `e2e-mock.mjs` (built plugin vs mock Discord), `attachments.mjs` (attachment helpers) |
 
 ## Development setup (Termux)
 
 ```sh
 pkg update && pkg install nodejs git
-git clone https://github.com/JimVulkan/aegires-e2ee.git
+git clone https://github.com/system32crowdstrikewin11/aegires-e2ee.git
 cd aegires-e2ee
 npm install
 npm test                 # crypto vs Aegires' Java vectors
@@ -142,7 +129,7 @@ test, then it publishes `dist/` to GitHub Pages. One-time setup in the GitHub re
 **Settings -> Pages -> Build and deployment -> Source: GitHub Actions**. A run can also be
 started by hand from the Actions tab ("Run workflow").
 
-Kettu installs from `https://jimvulkan.github.io/aegires-e2ee/` (keep the trailing slash). GitHub Pages caches
+Kettu installs from `https://system32crowdstrikewin11.github.io/aegires-e2ee/` (keep the trailing slash). GitHub Pages caches
 for a few minutes, so a new deploy can take a moment to show up. Kettu detects updates through
 the `hash` in `manifest.json`.
 
